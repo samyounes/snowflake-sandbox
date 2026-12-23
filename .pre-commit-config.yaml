@@ -1,0 +1,23 @@
+repos:
+  # General file hygiene, maintained by the pre-commit authors
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml               # catches broken workflow/dbt/DCM YAML before CI does
+      - id: check-merge-conflict     # blocks committing leftover <<<<<<< markers
+      - id: check-added-large-files  # stops accidental CSV/data dumps landing in git
+      - id: detect-private-key       # blocks PEM private keys, like your .p8 files
+
+  # Secret scanner: API tokens, passwords, cloud keys
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 2ca41cc1372d1e939a6a879f18cdc19fc1cac1ce  # frozen: v8.30.0
+    hooks:
+      - id: gitleaks
+
+  # terraform fmt on every commit
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: 52c56ec8f239981bed34adb0ef9bfc07d80639df  # frozen: v1.110.0
+    hooks:
+      - id: terraform_fmt

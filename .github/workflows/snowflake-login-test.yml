@@ -1,0 +1,38 @@
+name: snowflake-login-test
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/snowflake-login-test.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # allows jobs to request a GitHub OIDC token
+
+env:
+  SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+
+jobs:
+  pr-identity:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3.5.3
+        with:
+          cli-version: 3.36.0
+          use-oidc: true
+          oidc-audience: jzwaadz-tu26114.snowflakecomputing.com
+      - run: snow sql -x -q "select current_user(), current_role()"
+
+  apply-identity:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: account   # changes the OIDC subject to ...:environment:account
+    steps:
+      - uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3.5.3
+        with:
+          cli-version: 3.36.0
+          use-oidc: true
+          oidc-audience: jzwaadz-tu26114.snowflakecomputing.com
+      - run: snow sql -x -q "select current_user(), current_role()"

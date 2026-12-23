@@ -1,0 +1,94 @@
+name: pr
+
+on:
+  pull_request:
+
+# A new push to the same PR cancels the previous, now outdated, run.
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Works out which parts of the repo changed, so other jobs can skip.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      terraform: ${{ steps.filter.outputs.terraform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            terraform:
+              - 'terraform/**'
+              - '.terraform-version'
+              - '.github/workflows/pr.yml'
+
+  terraform:
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write        # GitHub login token for Snowflake
+      pull-requests: write   # post the plan as a comment
+    defaults:
+      run:
+        working-directory: terraform
+    env:
+      TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
+      TF_IN_AUTOMATION: "true"
+      SNOWFLAKE_ORGANIZATION_NAME: ${{ vars.SNOWFLAKE_ORGANIZATION_NAME }}
+      SNOWFLAKE_ACCOUNT_NAME: ${{ vars.SNOWFLAKE_ACCOUNT_NAME }}
+      SNOWFLAKE_ROLE: TF_PLANNER
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read Terraform version
+        id: tfversion
+        working-directory: .
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.tfversion.outputs.version }}
+          terraform_wrapper: false
+
+      - name: Log in to Snowflake with GitHub token
+        uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3.5.3
+        with:
+          cli-version: 3.36.0
+          use-oidc: true
+          oidc-audience: jzwaadz-tu26114.snowflakecomputing.com
+
+      - run: terraform fmt -check -diff
+      - run: terraform init -input=false -lockfile=readonly
+      - run: terraform validate
+      - run: terraform plan -input=false -no-color -out=tfplan
+
+      - name: Write plan summary
+        run: |
+          {
+            echo "### Terraform plan"
+            terraform show -no-color tfplan | grep -E '^(Plan:|No changes)' || true
+            echo
+            echo "<details><summary>Full plan</summary>"
+            echo
+            echo '```'
+            terraform show -no-color tfplan | tail -c 60000
+            echo '```'
+            echo "</details>"
+          } > plan-comment.md
+
+      - name: Post plan to the pull request
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+        with:
+          header: terraform
+          path: terraform/plan-comment.md
